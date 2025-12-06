@@ -1,13 +1,33 @@
+using DAL;
+
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+// Create a single SQLite in-memory connection
+var keepAliveConnection = new SqliteConnection("DataSource=:memory:");
+keepAliveConnection.Open();
+
+// Register ApplicationDbContext using the same opened connection
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+{
+    options.UseSqlite(keepAliveConnection);
+});
+
+// Add Swagger
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Apply migrations / create schema
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    db.Database.EnsureCreated(); // SQLite InMemory не підтримує Migrations, ensure create is fine
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -16,6 +36,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Dummy weather endpoint unchanged
 var summaries = new[]
 {
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
@@ -38,7 +59,9 @@ app.MapGet(
 
 app.Run();
 
+// record for demo
 record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 {
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
 }
+
