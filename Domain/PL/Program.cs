@@ -1,31 +1,40 @@
+using AL.Commands;
+
 using DAL;
+
+using Domain.Abstraction;
+using Domain.Repositories;
+
+using MediatR;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
+using WebApplication1.DTO;
+using WebApplication1.Mapping;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Create a single SQLite in-memory connection
 var keepAliveConnection = new SqliteConnection("DataSource=:memory:");
 keepAliveConnection.Open();
 
-// Register ApplicationDbContext using the same opened connection
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
     options.UseSqlite(keepAliveConnection);
 });
-
-// Add Swagger
+builder.Services.AddMediatR(options => options.RegisterServicesFromAssemblyContaining<AddOrderCommandHandler>());
+builder.Services.AddScoped<ISessionRepository, SessionRepository>()
+    .AddScoped<IClientRepository, ClientRepository>()
+    .AddScoped<IUnitOfWork, EfUnitOfWork>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Apply migrations / create schema
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.EnsureCreated(); // SQLite InMemory не підтримує Migrations, ensure create is fine
+    db.Database.EnsureCreated();
 }
 
 if (app.Environment.IsDevelopment())
@@ -36,32 +45,20 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// Dummy weather endpoint unchanged
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet(
-        "/weatherforecast",
-        () =>
-        {
-            var forecast = Enumerable.Range(1, 5)
-                .Select(index => new WeatherForecast(
-                    DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-                    Random.Shared.Next(-20, 55),
-                    summaries[Random.Shared.Next(summaries.Length)]))
-                .ToArray();
-            return forecast;
-        })
-    .WithName("GetWeatherForecast")
+app.MapPost("/orders", async (
+        AddOrderRequestDto dto,
+        ISender sender,
+        CancellationToken ct) =>
+    {
+        var command = dto.ToCommand();
+        
+        if(command == null) return Results.BadRequest();
+        
+        await sender.Send(command, ct);
+        return Results.Created("/orders", null);
+    })
+    .WithName("AddOrder")
     .WithOpenApi();
 
 app.Run();
-
-// record for demo
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
 

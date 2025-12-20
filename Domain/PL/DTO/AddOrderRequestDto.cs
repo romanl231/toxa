@@ -1,6 +1,7 @@
 ﻿namespace WebApplication1.DTO;
 
-public class AddOrderRequestDto
-{
-    
-}
+public sealed record AddOrderRequestDto(
+    string ClientId,
+    string SeatId
+);
+
